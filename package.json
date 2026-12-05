@@ -229,7 +229,7 @@
     "base64url": "^3.0.1",
     "commander": "^4.0.1",
     "core-js": "^3.50.0",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "csv-parse": "^7.0.2",
     "csv-stringify": "^6.8.3",
     "faye": "^1.4.2",
