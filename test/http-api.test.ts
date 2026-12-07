@@ -979,6 +979,18 @@ See \`error.data\` for the full html response.`,
   });
 });
 
+describe('setDispatcher', () => {
+  it('stops using the previous dispatcher when called with no argument', async () => {
+    mockAgent.get('http://127.0.0.1:59999').intercept({ path: '/', method: 'POST' }).reply(200, 'from mock');
+    setDispatcher();
+
+    await new Transport()
+      .httpRequest({ method: 'POST', url: 'http://127.0.0.1:59999/', body: 'x' }, {})
+      .catch(() => undefined);
+    assert.equal(mockAgent.pendingInterceptors().length, 1);
+  });
+});
+
 describe('SOAP API', () => {
   async function parseXML(str: string) {
     return xml2js.parseStringPromise(str, { explicitArray: false });

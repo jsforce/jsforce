@@ -76,6 +76,18 @@ export default tseslint.config(
   {
     files: ['src/**/*.ts'],
     rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'undici',
+              allowTypeImports: true,
+              message: "Use await import('undici') so loading jsforce does not load undici.",
+            },
+          ],
+        },
+      ],
       'import-x/no-extraneous-dependencies': [
         'error',
         {

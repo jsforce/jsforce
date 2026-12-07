@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
 import { Duplex, Readable, Writable } from 'stream';
-import {fetch, errors, Response, RequestInit, ProxyAgent, Agent, Dispatcher} from 'undici';
+import type { Dispatcher, RequestInit, Response } from 'undici';
 import {
   createHttpRequestHandlerStreams,
   executeWithTimeout,
@@ -11,10 +11,10 @@ import { HttpRequest, HttpRequestOptions } from './types';
 import { getLogger } from './util/logger';
 import is from '@sindresorhus/is';
 
-let jsforceDispatcher: Dispatcher = new Agent({ connect: { allowH2: false } });
+let jsforceDispatcher: Dispatcher | undefined;
 
 export function setDispatcher(dispatcher?: Dispatcher) {
-  jsforceDispatcher = dispatcher ?? new Agent({ connect: { allowH2: false } });
+  jsforceDispatcher = dispatcher;
 }
 
 type CodedError = {
@@ -45,6 +45,8 @@ async function startFetchRequest(
   counter: number = 0,
 ) {
   const logger = getLogger('fetch');
+  const { fetch, errors, Response, ProxyAgent, Agent } = await import('undici');
+  jsforceDispatcher ??= new Agent({ connect: { allowH2: false } });
   const { httpProxy, followRedirect } = options;
   const agent = httpProxy ? new ProxyAgent({ uri: httpProxy, requestTls: { allowH2: false } }) : undefined;
   const { url, body, ...rrequest } = request;
