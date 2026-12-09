@@ -788,7 +788,7 @@ describe('HTTP API', () => {
         accessToken: 'invalid_token',
         refreshFn: (_c, callback) => {
           refreshCalled = true;
-          setTimeout(() => callback(null, 'refreshed_token' ?? undefined), 200);
+          callback(null, 'refreshed_token');
         },
       });
 
@@ -867,7 +867,10 @@ describe('HTTP API', () => {
       assert.equal(refreshCount, 0);
     });
 
-    it('gives up after a bounded number of refresh attempts when session stays expired', async () => {
+    it.each([
+      { configured: undefined, expected: 3 },
+      { configured: 1, expected: 1 },
+    ])('caps repeated refreshes at $expected', async ({ configured, expected }) => {
       let refreshCount = 0;
       const conn = new Connection({
         loginUrl,
@@ -879,6 +882,7 @@ describe('HTTP API', () => {
         },
       });
 
+      conn._maxSessionRefreshRetries = configured;
       const httpApi = new HttpApi(conn, {});
 
       let requestCount = 0;
@@ -904,19 +908,8 @@ describe('HTTP API', () => {
         },
       );
 
-      // 1 initial request + 3 retries after refresh = 4; 3 refresh attempts.
-      // Pinning exact numbers (not just "< 10") so a future change to the cap
-      // or an accidental removal of the guard is caught precisely.
-      assert.equal(
-        requestCount,
-        4,
-        `Expected exactly 4 requests (1 initial + MAX_SESSION_REFRESH_RETRIES), got ${requestCount}`,
-      );
-      assert.equal(
-        refreshCount,
-        3,
-        `Expected exactly 3 refresh attempts, got ${refreshCount}`,
-      );
+      assert.equal(requestCount, 1 + expected);
+      assert.equal(refreshCount, expected);
     });
 
     it('does not give up early if the session recovers within the retry budget', async () => {

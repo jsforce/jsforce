@@ -142,15 +142,6 @@ function getPropagationHeaders(propagators: TracePropagator[]): Record<string, s
  */
 const MAX_SESSION_REFRESH_RETRIES = 3;
 
-function resolveMaxSessionRefreshRetries(conn: {
-  _maxSessionRefreshRetries?: unknown;
-}): number {
-  const configured = Number(conn?._maxSessionRefreshRetries);
-  return Number.isFinite(configured)
-    ? configured
-    : MAX_SESSION_REFRESH_RETRIES;
-}
-
 /**
  * HTTP based API class with authorization hook
  */
@@ -179,9 +170,13 @@ export class HttpApi<S extends Schema> extends EventEmitter {
   /**
    * Callout to API endpoint using http
    */
-  request<R = unknown>(
+  request<R = unknown>(request: HttpRequest): StreamPromise<R> {
+    return this.requestWithSessionRefresh<R>(request, 0);
+  }
+
+  private requestWithSessionRefresh<R>(
     request: HttpRequest,
-    sessionRefreshCount = 0,
+    sessionRefreshCount: number,
   ): StreamPromise<R> {
     return StreamPromise.create<R>(() => {
       const { stream, setStream } = createLazyStream();
@@ -202,7 +197,7 @@ export class HttpApi<S extends Schema> extends EventEmitter {
         */
         if (refreshDelegate && refreshDelegate.isRefreshing()) {
           await refreshDelegate.waitRefresh();
-          const bodyPromise = this.request(request, sessionRefreshCount);
+          const bodyPromise = this.requestWithSessionRefresh<R>(request, sessionRefreshCount);
           setStream(bodyPromise.stream());
           const body = await bodyPromise;
           return body;
@@ -248,7 +243,11 @@ export class HttpApi<S extends Schema> extends EventEmitter {
         // Refresh token if session has been expired and requires authentication
         // when session refresh delegate is available
         if (this.isSessionExpired(response) && refreshDelegate) {
-          const maxRetries = resolveMaxSessionRefreshRetries(this._conn);
+          const configured = this._conn._maxSessionRefreshRetries;
+          const maxRetries =
+            configured !== undefined && Number.isFinite(configured)
+              ? Math.max(0, Math.trunc(configured))
+              : MAX_SESSION_REFRESH_RETRIES;
           if (sessionRefreshCount >= maxRetries) {
             this._logger.error(
               `Session still expired after ${sessionRefreshCount} refresh attempts, giving up.`,
@@ -276,7 +275,7 @@ export class HttpApi<S extends Schema> extends EventEmitter {
           ) {
             delete request.headers['content-length'];
           }
-          return this.request(request, sessionRefreshCount + 1);
+          return this.requestWithSessionRefresh<R>(request, sessionRefreshCount + 1);
         }
         if (this.isErrorResponse(response)) {
           const err = await this.getError(response);
@@ -509,7 +508,7 @@ export class HttpApi<S extends Schema> extends EventEmitter {
             message: response.body,
           };
 
-    if (response.headers['content-type'] != null && response.headers['content-type'].includes('text/html')) {
+    if (response.headers['content-type'] === 'text/html') {
       this._logger.debug(`html response.body: ${response.body}`);
       return new HttpApiError(
         `HTTP response contains html content.
