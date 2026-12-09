@@ -1,45 +1,45 @@
-## [3.10.19](https://github.com/jsforce/jsforce/compare/3.10.18...3.10.19) (2026-07-02)
+## [3.13.4](https://github.com/jsforce/jsforce/compare/3.13.3...3.13.4) (2026-11-22)
 
 
 ### Bug Fixes
 
-* docs creation action should work again @W-23176525@ ([#1810](https://github.com/jsforce/jsforce/issues/1810)) ([4eec8e4](https://github.com/jsforce/jsforce/commit/4eec8e45a1ac1b13cb0a75baab65b48009f0822f))
+* ignore only the browser build output in .gitignore ([#1868](https://github.com/jsforce/jsforce/issues/1868)) ([4ed3950](https://github.com/jsforce/jsforce/commit/4ed395012e70ba07a3752b57aa2e7866b7584336))
 
 
 
-## [3.10.18](https://github.com/jsforce/jsforce/compare/3.10.17...3.10.18) (2026-06-29)
-
-
-### Bug Fixes
-
-* reenabling proper node tests @W-22477115@ ([#1808](https://github.com/jsforce/jsforce/issues/1808)) ([8babac6](https://github.com/jsforce/jsforce/commit/8babac66213646f1d2110050eeb92caaa0909431))
-
-
-
-## [3.10.17](https://github.com/jsforce/jsforce/compare/3.10.16...3.10.17) (2026-06-25)
+## [3.13.3](https://github.com/jsforce/jsforce/compare/3.13.2...3.13.3) (2026-11-20)
 
 
 ### Bug Fixes
 
-* switched from node-fetch to native fetch API @W-23121570@ ([#1807](https://github.com/jsforce/jsforce/issues/1807)) ([ccddfee](https://github.com/jsforce/jsforce/commit/ccddfee319fc08ecca25e967c22fc69727e5a4a9))
+* keep the rotated refresh token after session refresh ([#1864](https://github.com/jsforce/jsforce/issues/1864)) ([63b7e36](https://github.com/jsforce/jsforce/commit/63b7e3697a31aca68884d00efafb1aeb6a08aad0))
 
 
 
-## [3.10.16](https://github.com/jsforce/jsforce/compare/3.10.15...3.10.16) (2026-06-12)
-
-
-### Bug Fixes
-
-* release ([8ce0df6](https://github.com/jsforce/jsforce/commit/8ce0df66c0e5274a466ef4c07a20c30eb3a76f55))
-
-
-
-## [3.10.15](https://github.com/jsforce/jsforce/compare/3.10.14...3.10.15) (2026-05-13)
+## [3.13.2](https://github.com/jsforce/jsforce/compare/3.13.1...3.13.2) (2026-11-20)
 
 
 ### Bug Fixes
 
-* timeouts calculate once instead of repeatedly ([#1792](https://github.com/jsforce/jsforce/issues/1792)) ([22705e7](https://github.com/jsforce/jsforce/commit/22705e79380c1414e3d71abb1d79e77657afdb76))
+* **ci:** fix browser test and scratch org setup failures ([#1865](https://github.com/jsforce/jsforce/issues/1865)) ([f6dbd8a](https://github.com/jsforce/jsforce/commit/f6dbd8a82d7c0f42f09703977473795780adf95f))
+
+
+
+## [3.13.1](https://github.com/jsforce/jsforce/compare/3.13.0...3.13.1) (2026-10-27)
+
+
+### Bug Fixes
+
+* **ci:** upgrade wireit caching action to v2- @W-24682309@ ([#1856](https://github.com/jsforce/jsforce/issues/1856)) ([bcd16b5](https://github.com/jsforce/jsforce/commit/bcd16b593351a1d7db6665b1043d8168b04b225d))
+
+
+
+# [3.13.0](https://github.com/jsforce/jsforce/compare/3.12.0...3.13.0) (2026-10-27)
+
+
+### Features
+
+* add DeployExtensionResult to metadata schema ([#1832](https://github.com/jsforce/jsforce/issues/1832)) ([4a0b587](https://github.com/jsforce/jsforce/commit/4a0b587612c093935dca46db3bc35e48bb4d788c))
 
 
 
