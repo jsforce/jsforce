@@ -162,7 +162,10 @@ class BulkApiV2<S extends Schema> extends HttpApi<S> {
   isSessionExpired(response: HttpResponse): boolean {
     return (
       response.statusCode === 401 &&
-      response.body.includes('INVALID_SESSION_ID')
+      response.body.includes('INVALID_SESSION_ID') &&
+      // v69.0+ returns this when the token lacks the `bulk_api` OAuth scope. It is not an
+      // expired session, and refreshing would loop until "login rate exceeded".
+      !response.body.includes('The bulk_api scope is required')
     );
   }
 
