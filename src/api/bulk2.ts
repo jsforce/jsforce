@@ -8,6 +8,7 @@ import { registerModule } from '../jsforce';
 import { BulkRequest } from './bulk';
 import { getLogger, Logger } from '../util/logger';
 import { concatStreamsAsDuplex } from '../util/stream';
+import { isBulkScopeError } from '../util/bulk-scope';
 import { HttpResponse, Record, Schema } from '../types';
 import is from '@sindresorhus/is';
 
@@ -164,9 +165,16 @@ class BulkApiV2<S extends Schema> extends HttpApi<S> {
       response.statusCode === 401 &&
       response.body.includes('INVALID_SESSION_ID') &&
       // v69.0+ returns this when the token lacks the `bulk_api` OAuth scope. It is not an
-      // expired session, and refreshing would loop until "login rate exceeded".
-      !response.body.includes('The bulk_api scope is required')
+      // expired session, and refreshing on every retry would loop until "login rate exceeded".
+      !isBulkScopeError(response)
     );
+  }
+
+  shouldRefreshOnce(response: HttpResponse): boolean {
+    // A new token can carry the scope (JWT bearer re-grants pick up a scope added to the
+    // app, and a JWT access token minted before the change is stale), so refresh once.
+    // Any status: the server may move this off 401 INVALID_SESSION_ID (e.g. to a 403).
+    return isBulkScopeError(response);
   }
 
   parseError(body: any) {

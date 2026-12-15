@@ -130,22 +130,65 @@ function openIngestJobV2(conn: Connection) {
   return job.open();
 }
 
+function connWithFailingRefresh() {
+  let refreshCount = 0;
+  const conn = new Connection({
+    instanceUrl,
+    version,
+    accessToken: jwtToken,
+    refreshFn: (_conn, callback) => {
+      refreshCount++;
+      callback(new Error('fake refresh failure'));
+    },
+  });
+  return { conn, refreshCount: () => refreshCount };
+}
+
+const v1Xml = { headers: { 'content-type': 'application/xml' } };
+const v2Json = { headers: { 'content-type': 'application/json' } };
+
 describe('missing bulk_api scope (v69.0+)', () => {
-  it('Bulk API 1.0: throws the scope error without refreshing the session', async () => {
+  it('Bulk API 1.0: refreshes once, then throws the scope error', async () => {
     const { conn, refreshCount } = connWithRefresh();
-    mockAgent
-      .get(instanceUrl)
+    const pool = mockAgent.get(instanceUrl);
+    pool
       .intercept({ path: jobPath, method: 'POST' })
-      .reply(400, v1ScopeRequiredXml, {
-        headers: { 'content-type': 'application/xml' },
-      });
+      .reply(400, v1ScopeRequiredXml, v1Xml)
+      .times(2);
 
     await assert.rejects(createJob(conn), (err: any) => {
       assert.strictEqual(err.errorCode, 'InvalidSessionId');
       assert.strictEqual(err.message, scopeMessage);
       return true;
     });
-    assert.strictEqual(refreshCount(), 0);
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 1.0: succeeds when the refreshed token has the scope', async () => {
+    const { conn, refreshCount } = connWithRefresh();
+    const pool = mockAgent.get(instanceUrl);
+    pool
+      .intercept({ path: jobPath, method: 'POST' })
+      .reply(400, v1ScopeRequiredXml, v1Xml);
+    pool.intercept({ path: jobPath, method: 'POST' }).reply(201, jobXml, v1Xml);
+
+    const res: any = await createJob(conn);
+    assert.strictEqual(res.jobInfo.state, 'Open');
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 1.0: throws the scope error when the refresh fails', async () => {
+    const { conn, refreshCount } = connWithFailingRefresh();
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: jobPath, method: 'POST' })
+      .reply(400, v1ScopeRequiredXml, v1Xml);
+
+    await assert.rejects(createJob(conn), (err: any) => {
+      assert.strictEqual(err.message, scopeMessage);
+      return true;
+    });
+    assert.strictEqual(refreshCount(), 1);
   });
 
   it('Bulk API 1.0: still refreshes on a plain InvalidSessionId', async () => {
@@ -153,32 +196,144 @@ describe('missing bulk_api scope (v69.0+)', () => {
     const pool = mockAgent.get(instanceUrl);
     pool
       .intercept({ path: jobPath, method: 'POST' })
-      .reply(400, v1InvalidSessionXml, {
-        headers: { 'content-type': 'application/xml' },
-      });
-    pool
-      .intercept({ path: jobPath, method: 'POST' })
-      .reply(201, jobXml, { headers: { 'content-type': 'application/xml' } });
+      .reply(400, v1InvalidSessionXml, v1Xml);
+    pool.intercept({ path: jobPath, method: 'POST' }).reply(201, jobXml, v1Xml);
 
     const res: any = await createJob(conn);
     assert.strictEqual(res.jobInfo.state, 'Open');
     assert.strictEqual(refreshCount(), 1);
   });
 
-  it('Bulk API 2.0: throws the scope error without refreshing the session', async () => {
+  it('Bulk API 2.0: refreshes once, then throws the scope error', async () => {
     const { conn, refreshCount } = connWithRefresh();
     mockAgent
       .get(instanceUrl)
       .intercept({ path: v2IngestPath, method: 'POST' })
-      .reply(401, v2ScopeRequiredJson, {
-        headers: { 'content-type': 'application/json' },
-      });
+      .reply(401, v2ScopeRequiredJson, v2Json)
+      .times(2);
 
     await assert.rejects(openIngestJobV2(conn), (err: any) => {
       assert.strictEqual(err.errorCode, 'INVALID_SESSION_ID');
       assert.strictEqual(err.message, scopeMessage);
       return true;
     });
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 2.0: succeeds when the refreshed token has the scope', async () => {
+    const { conn, refreshCount } = connWithRefresh();
+    const pool = mockAgent.get(instanceUrl);
+    pool
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(401, v2ScopeRequiredJson, v2Json);
+    pool
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(200, v2JobJson, v2Json);
+
+    const res: any = await openIngestJobV2(conn);
+    assert.strictEqual(res.id, '750xx0000000001AAA');
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 2.0: throws the scope error when the refresh fails', async () => {
+    const { conn, refreshCount } = connWithFailingRefresh();
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(401, v2ScopeRequiredJson, v2Json);
+
+    await assert.rejects(openIngestJobV2(conn), (err: any) => {
+      assert.strictEqual(err.message, scopeMessage);
+      return true;
+    });
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 2.0: throws the scope error with no refresh delegate', async () => {
+    const conn = new Connection({ instanceUrl, version, accessToken: jwtToken });
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(401, v2ScopeRequiredJson, v2Json);
+
+    await assert.rejects(openIngestJobV2(conn), (err: any) => {
+      assert.strictEqual(err.message, scopeMessage);
+      return true;
+    });
+  });
+
+  // The server may change the response (e.g. a 403 or a distinct error code). These
+  // responses are hypothetical, not captured from an org.
+  it('Bulk API 2.0: refreshes once on a 403 with a new error code', async () => {
+    const { conn, refreshCount } = connWithRefresh();
+    const forbidden = JSON.stringify([
+      { message: 'Missing OAuth scope: bulk_api', errorCode: 'INSUFFICIENT_SCOPE' },
+    ]);
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(403, forbidden, v2Json)
+      .times(2);
+
+    await assert.rejects(openIngestJobV2(conn), (err: any) => {
+      assert.strictEqual(err.errorCode, 'INSUFFICIENT_SCOPE');
+      assert.strictEqual(err.message, 'Missing OAuth scope: bulk_api');
+      return true;
+    });
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 1.0: refreshes once on a 403', async () => {
+    const { conn, refreshCount } = connWithRefresh();
+    const forbidden = `<?xml version="1.0" encoding="UTF-8"?><error xmlns="http://www.force.com/2009/06/asyncapi/dataload"><exceptionCode>InsufficientScope</exceptionCode><exceptionMessage>${scopeMessage}</exceptionMessage></error>`;
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: jobPath, method: 'POST' })
+      .reply(403, forbidden, v1Xml)
+      .times(2);
+
+    await assert.rejects(createJob(conn), (err: any) => {
+      assert.strictEqual(err.message, scopeMessage);
+      return true;
+    });
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 2.0: a reworded 401 scope message does not loop', async () => {
+    const { conn, refreshCount } = connWithRefresh();
+    const reworded = JSON.stringify([
+      {
+        message: 'This token is missing the BULK_API OAuth scope.',
+        errorCode: 'INVALID_SESSION_ID',
+      },
+    ]);
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(401, reworded, v2Json)
+      .times(2);
+
+    await assert.rejects(openIngestJobV2(conn), (err: any) => {
+      assert.strictEqual(err.errorCode, 'INVALID_SESSION_ID');
+      return true;
+    });
+    assert.strictEqual(refreshCount(), 1);
+  });
+
+  it('Bulk API 2.0: a successful body mentioning the scope does not refresh', async () => {
+    const { conn, refreshCount } = connWithRefresh();
+    const ok = JSON.stringify({
+      id: '750xx0000000001AAA',
+      state: 'Open',
+      note: 'mentions bulk_api scope',
+    });
+    mockAgent
+      .get(instanceUrl)
+      .intercept({ path: v2IngestPath, method: 'POST' })
+      .reply(200, ok, v2Json);
+
+    const res: any = await openIngestJobV2(conn);
+    assert.strictEqual(res.id, '750xx0000000001AAA');
     assert.strictEqual(refreshCount(), 0);
   });
 
@@ -187,14 +342,10 @@ describe('missing bulk_api scope (v69.0+)', () => {
     const pool = mockAgent.get(instanceUrl);
     pool
       .intercept({ path: v2IngestPath, method: 'POST' })
-      .reply(401, v2InvalidSessionJson, {
-        headers: { 'content-type': 'application/json' },
-      });
+      .reply(401, v2InvalidSessionJson, v2Json);
     pool
       .intercept({ path: v2IngestPath, method: 'POST' })
-      .reply(200, v2JobJson, {
-        headers: { 'content-type': 'application/json' },
-      });
+      .reply(200, v2JobJson, v2Json);
 
     const res: any = await openIngestJobV2(conn);
     assert.strictEqual(res.id, '750xx0000000001AAA');

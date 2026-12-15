@@ -11,6 +11,7 @@ import HttpApi from '../http-api';
 import { registerModule } from '../jsforce';
 import { Logger } from '../util/logger';
 import { isJWTToken } from '../util/jwt';
+import { isBulkScopeError } from '../util/bulk-scope';
 import { concatStreamsAsDuplex } from '../util/stream';
 import {
   HttpMethods,
@@ -747,7 +748,7 @@ class BulkApi<S extends Schema> extends HttpApi<S> {
   beforeSend(request: HttpRequest) {
     const accessToken = this._conn.accessToken ?? '';
     // Bulk API 1.0 only accepts JWT-based access tokens (OrgJWTs) through the
-    // `Authorization: Bearer` header (core 266+). Sent as `X-SFDC-SESSION`, a JWT
+    // `Authorization: Bearer` header (Spring '27+). Sent as `X-SFDC-SESSION`, a JWT
     // goes through the opaque session id path and is rejected with InvalidSessionId.
     // Opaque session ids keep using `X-SFDC-SESSION`.
     request.headers = {
@@ -763,9 +764,16 @@ class BulkApi<S extends Schema> extends HttpApi<S> {
       response.statusCode === 400 &&
       response.body.includes('<exceptionCode>InvalidSessionId</exceptionCode>') &&
       // v69.0+ returns this when the token lacks the `bulk_api` OAuth scope. It is not an
-      // expired session, and refreshing would loop until "login rate exceeded".
-      !response.body.includes('The bulk_api scope is required')
+      // expired session, and refreshing on every retry would loop until "login rate exceeded".
+      !isBulkScopeError(response)
     );
+  }
+
+  shouldRefreshOnce(response: HttpResponse) {
+    // A new token can carry the scope (JWT bearer re-grants pick up a scope added to the
+    // app, and a JWT access token minted before the change is stale), so refresh once.
+    // Any status: the server may move this off 400 InvalidSessionId (e.g. to a 403).
+    return isBulkScopeError(response);
   }
 
   hasErrorInResponseBody(body: any) {
