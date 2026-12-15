@@ -751,12 +751,21 @@ class BulkApi<S extends Schema> extends HttpApi<S> {
     // `Authorization: Bearer` header (Spring '27+). Sent as `X-SFDC-SESSION`, a JWT
     // goes through the opaque session id path and is rejected with InvalidSessionId.
     // Opaque session ids keep using `X-SFDC-SESSION`.
-    request.headers = {
-      ...request.headers,
-      ...(isJWTToken(accessToken)
-        ? { Authorization: `Bearer ${accessToken}` }
-        : { 'X-SFDC-SESSION': accessToken }),
-    };
+    // A retry after a token refresh re-sends the same request object, and the refresh
+    // can change the token type, so drop both auth headers before setting the one we need.
+    const headers: { [name: string]: string } = {};
+    for (const [name, value] of Object.entries(request.headers ?? {})) {
+      const lower = name.toLowerCase();
+      if (lower !== 'authorization' && lower !== 'x-sfdc-session') {
+        headers[name] = value;
+      }
+    }
+    if (isJWTToken(accessToken)) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    } else {
+      headers['X-SFDC-SESSION'] = accessToken;
+    }
+    request.headers = headers;
   }
 
   isSessionExpired(response: HttpResponse) {

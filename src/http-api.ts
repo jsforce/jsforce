@@ -265,20 +265,25 @@ export class HttpApi<S extends Schema> extends EventEmitter {
           this.shouldRefreshOnce(response)
         ) {
           refreshedOnce.add(request);
-          let refreshed = false;
+          let refreshError: unknown;
           try {
             await refreshDelegate.refresh(requestTime);
-            refreshed = true;
           } catch (err) {
-            this._logger.debug(
-              `refresh failed, surfacing the original error: ${
-                (err as Error).message
-              }`,
-            );
+            refreshError = err ?? new Error('token refresh failed');
           }
-          if (refreshed) {
+          if (refreshError === undefined) {
             return this.request(request);
           }
+          // Throw the original error, with the refresh failure attached as `cause` so a
+          // revoked or expired refresh token is not mistaken for only the original error.
+          this._logger.debug(
+            `refresh failed, surfacing the original error: ${
+              (refreshError as Error).message
+            }`,
+          );
+          const err = await this.getError(response);
+          (err as Error & { cause?: unknown }).cause = refreshError;
+          throw err;
         }
         if (this.isErrorResponse(response)) {
           const err = await this.getError(response);

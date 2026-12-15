@@ -86,6 +86,39 @@ describe('Bulk API v1 auth header', () => {
     const res: any = await createJob(conn);
     assert.strictEqual(res.jobInfo.state, 'Open');
   });
+
+  // A refresh can change the token type (e.g. the app starts issuing JWTs). The retry
+  // re-sends the same request object, so it must carry only the new token's header.
+  for (const [from, to, label] of [
+    [opaqueToken, jwtToken, 'session id to JWT'],
+    [jwtToken, opaqueToken, 'JWT to session id'],
+  ]) {
+    it(`sends only the new header after a refresh from ${label}`, async () => {
+      const conn = new Connection({
+        instanceUrl,
+        version,
+        accessToken: from,
+        refreshFn: (_conn, callback) => callback(null, to),
+      });
+      const pool = mockAgent.get(instanceUrl);
+      pool
+        .intercept({ path: jobPath, method: 'POST' })
+        .reply(400, v1InvalidSessionXml, { headers: { 'content-type': 'application/xml' } });
+      pool
+        .intercept({
+          path: jobPath,
+          method: 'POST',
+          headers: (h: Record<string, string>) =>
+            to === jwtToken
+              ? h['authorization'] === `Bearer ${to}` && h['x-sfdc-session'] === undefined
+              : h['x-sfdc-session'] === to && h['authorization'] === undefined,
+        })
+        .reply(201, jobXml, { headers: { 'content-type': 'application/xml' } });
+
+      const res: any = await createJob(conn);
+      assert.strictEqual(res.jobInfo.state, 'Open');
+    });
+  }
 });
 
 // Real response bodies captured from a v69.0 org with a token that lacks the `bulk_api` scope.
@@ -186,6 +219,8 @@ describe('missing bulk_api scope (v69.0+)', () => {
 
     await assert.rejects(createJob(conn), (err: any) => {
       assert.strictEqual(err.message, scopeMessage);
+      assert.ok(err.cause instanceof Error);
+      assert.ok(err.cause.message.includes('fake refresh failure'));
       return true;
     });
     assert.strictEqual(refreshCount(), 1);
@@ -244,6 +279,8 @@ describe('missing bulk_api scope (v69.0+)', () => {
 
     await assert.rejects(openIngestJobV2(conn), (err: any) => {
       assert.strictEqual(err.message, scopeMessage);
+      assert.ok(err.cause instanceof Error);
+      assert.ok(err.cause.message.includes('fake refresh failure'));
       return true;
     });
     assert.strictEqual(refreshCount(), 1);
