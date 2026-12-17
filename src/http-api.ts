@@ -19,6 +19,14 @@ import {
 import { createLazyStream } from './util/stream';
 import { getBodySize } from './util/get-body-size';
 
+/**
+ * Requests that already got their one token refresh from `shouldRefreshOnce`.
+ * The same request object is re-sent after a refresh, so a WeakSet keyed by it
+ * is enough to stop a second refresh without leaking memory.
+ * @private
+ */
+const refreshedOnce = new WeakSet<HttpRequest>();
+
 /** @private */
 function parseJSON(str: string) {
   return JSON.parse(str);
@@ -245,6 +253,38 @@ export class HttpApi<S extends Schema> extends EventEmitter {
           }
           return this.request(request);
         }
+        // Some errors are not an expired session but can be fixed by a new token,
+        // e.g. a missing OAuth scope the app now grants (JWT bearer re-grants, or a
+        // JWT access token minted before the scope was added). Refresh once, retry,
+        // and if it fails again fall through and surface the real error.
+        if (
+          refreshDelegate &&
+          !refreshedOnce.has(request) &&
+          // only error responses: a successful body (e.g. query results) can contain any text
+          this.isErrorResponse(response) &&
+          this.shouldRefreshOnce(response)
+        ) {
+          refreshedOnce.add(request);
+          let refreshError: unknown;
+          try {
+            await refreshDelegate.refresh(requestTime);
+          } catch (err) {
+            refreshError = err ?? new Error('token refresh failed');
+          }
+          if (refreshError === undefined) {
+            return this.request(request);
+          }
+          // Throw the original error, with the refresh failure attached as `cause` so a
+          // revoked or expired refresh token is not mistaken for only the original error.
+          this._logger.debug(
+            `refresh failed, surfacing the original error: ${
+              (refreshError as Error).message
+            }`,
+          );
+          const err = await this.getError(response);
+          (err as Error & { cause?: unknown }).cause = refreshError;
+          throw err;
+        }
         if (this.isErrorResponse(response)) {
           const err = await this.getError(response);
           throw err;
@@ -405,6 +445,15 @@ export class HttpApi<S extends Schema> extends EventEmitter {
     }
 
     return false
+  }
+
+  /**
+   * Detect an error that is not an expired session but may be fixed by one token
+   * refresh. Unlike `isSessionExpired`, it triggers at most one refresh per request.
+   * @protected
+   */
+  shouldRefreshOnce(_response: HttpResponse): boolean {
+    return false;
   }
 
   /**
