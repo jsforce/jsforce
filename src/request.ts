@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events';
 import { Duplex, Readable, Writable } from 'stream';
-import {fetch, errors, Response, RequestInit, ProxyAgent, Agent, Dispatcher} from 'undici';
+import {fetch, Response, RequestInit, ProxyAgent, Agent, Dispatcher} from 'undici';
 import {
   createHttpRequestHandlerStreams,
   executeWithTimeout,
@@ -110,9 +110,10 @@ async function startFetchRequest(
         return false;
       }
 
-      const err: TypeError = resOrErr;
-      const causativeError: CodedError = (err.cause instanceof errors.SocketError ? err.cause.cause : err.cause) as CodedError;
-      return !!(causativeError && 'code' in causativeError && causativeError.code && retryOpts?.errorCodes.includes(causativeError.code));
+      // fetch rejects with TypeError('fetch failed') whose cause is the connection error: either a Node
+      // socket error (e.g. ECONNRESET) or an undici SocketError (UND_ERR_SOCKET, e.g. "other side closed").
+      const causativeError = resOrErr.cause as CodedError | undefined;
+      return !!(causativeError?.code && retryOpts.errorCodes.includes(causativeError.code));
     }
   };
 

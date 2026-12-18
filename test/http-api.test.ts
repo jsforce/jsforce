@@ -5,7 +5,9 @@ import { HttpRequest } from '../src/types';
 import { Transport } from '../src/transport';
 import assert from 'assert';
 import xml2js from 'xml2js';
-import {MockAgent, errors} from 'undici';
+import http from 'http';
+import { AddressInfo } from 'net';
+import { Agent, MockAgent, errors } from 'undici';
 import { HttpRequestOptions, HttpResponse } from '../src/types/common';
 import { setDispatcher } from '../src/request';
 
@@ -127,6 +129,71 @@ describe('HTTP API', () => {
       );
       assert.ok(retryCounter === 5);
       assert.ok(err instanceof Error);
+    });
+
+    it('retries when the server closes the connection ("other side closed")', async () => {
+      const pool = mockAgent.get(loginUrl);
+      pool.intercept({ path: '/services/data/v59.0', method: 'GET' }).replyWithError(new errors.SocketError('other side closed'));
+      pool.intercept({ path: '/services/data/v59.0', method: 'GET' }).reply(200, JSON.stringify({ success: true }));
+
+      const { retryCounter, err } = await fetch({
+        method: 'GET',
+        url: `${loginUrl}/services/data/v59.0`,
+      });
+      assert.ifError(err);
+      assert.ok(retryCounter === 1);
+    });
+
+    it('does not retry a socket error when UND_ERR_SOCKET is not in the error codes', async () => {
+      const pool = mockAgent.get(loginUrl);
+      pool.intercept({ path: '/services/data/v59.0', method: 'GET' }).replyWithError(new errors.SocketError('other side closed'));
+
+      const { retryCounter, err } = await fetch(
+        {
+          method: 'GET',
+          url: `${loginUrl}/services/data/v59.0`,
+        },
+        {
+          retry: {
+            errorCodes: ['ECONNRESET'],
+          },
+        },
+      );
+      assert.ok(err instanceof Error);
+      assert.ok(retryCounter === 0);
+    });
+
+    it('retries when a real server closes the connection before responding', async () => {
+      let requests = 0;
+      const server = http.createServer((req, res) => {
+        requests++;
+        if (requests === 1) {
+          // Close our side of the connection without sending a response.
+          req.socket.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: true }));
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const agent = new Agent();
+      setDispatcher(agent);
+
+      try {
+        const { port } = server.address() as AddressInfo;
+        const { res, retryCounter, err } = await fetch({
+          method: 'GET',
+          url: `http://127.0.0.1:${port}/services/data/v59.0`,
+        });
+        assert.ifError(err);
+        assert.ok('body' in res);
+        assert.equal(res.body, JSON.stringify({ success: true }));
+        assert.ok(retryCounter === 1);
+        assert.ok(requests === 2);
+      } finally {
+        await agent.close();
+        await new Promise((resolve) => server.close(resolve));
+      }
     });
 
     it('retries only on specified methods', async () => {
