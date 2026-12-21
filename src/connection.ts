@@ -441,6 +441,11 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       signedRequest,
       userInfo,
     } = options;
+    if (this.oauth2?.dpop && (sessionId || signedRequest)) {
+      throw new Error(
+        'A session ID or a signed request cannot be used with DPoP, as its session is not bound to a key',
+      );
+    }
     this.instanceUrl = serverUrl
       ? serverUrl.split('/').slice(0, 3).join('/')
       : instanceUrl || this.instanceUrl;
@@ -571,6 +576,11 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     );
     if (!username || !password) {
       return Promise.reject(new Error('no username password given'));
+    }
+    if (this.oauth2?.dpop) {
+      throw new Error(
+        'loginBySoap() cannot be used with DPoP, as the SOAP login session is not bound to a key',
+      );
     }
     const body = [
       '<se:Envelope xmlns:se="http://schemas.xmlsoap.org/soap/envelope/">',

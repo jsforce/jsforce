@@ -288,7 +288,9 @@ describe('endpoints', () => {
  * 2. Proof: the header and claims follow RFC 9449, Section 4.2. Only the public members of the key are
  *    sent, htu has no query, ath is only with an access token, and every proof has a new jti.
  * 3. dpop_jkt: the JWK thumbprint (RFC 7638) of the key is added to the authorization URL.
- * 4. Org: with a token from the JWT bearer flow, the token is bound to the key, an invalid token is
+ * 4. Session: a session that is not bound to a key, from a session ID, a signed request, or
+ *    loginBySoap(), is rejected before any request is sent.
+ * 5. Org: with a token from the JWT bearer flow, the token is bound to the key, an invalid token is
  *    refreshed once, a saved nonce lets another connection use the token without refreshing, and logout
  *    revokes the token. Only with the key file that scripts/org-setup.mjs writes from SF_OAUTH2_JWT_KEY.
  */
@@ -415,9 +417,33 @@ describe('DPoP', () => {
     });
   });
 
+  describe('4. session', () => {
+    const instanceUrl = 'https://example.my.salesforce.com';
+    const createOAuth2Config = async () => ({ clientId: 'client-id', loginUrl, dpop: { signer: await createSigner() } });
+
+    it('rejects a session ID', async () => {
+      const oauth2 = await createOAuth2Config();
+      assert.throws(
+        () => new Connection({ oauth2, sessionId: 'session-id', serverUrl: `${instanceUrl}/services/Soap/u/62.0` }),
+        /not bound to a key/,
+      );
+    });
+
+    it('rejects a signed request', async () => {
+      const oauth2 = await createOAuth2Config();
+      const signedRequest = JSON.stringify({ client: { oauthToken: 'access-token', instanceUrl } });
+      assert.throws(() => new Connection({ oauth2, signedRequest }), /not bound to a key/);
+    });
+
+    it('rejects loginBySoap()', async () => {
+      const conn = new Connection({ oauth2: await createOAuth2Config() });
+      await assert.rejects(conn.loginBySoap('username', 'password'), /not bound to a key/);
+    });
+  });
+
 
   if (canSignJwt) {
-    describe('4. org', () => {
+    describe('5. org', () => {
       let signer: DPoPSigner;
       let refreshCount = 0;
 
