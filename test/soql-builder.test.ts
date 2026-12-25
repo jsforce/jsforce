@@ -116,6 +116,66 @@ describe('soql-builder', () => {
   });
 
   //
+  it('should apply all conditions in NOT operator', () => {
+    const soql = createSOQL({
+      table: 'Account',
+      conditions: {
+        $not: { Type: 'Partner', Industry: 'Banking' },
+      },
+    });
+    assert.strictEqual(
+      soql,
+      "SELECT Id FROM Account WHERE NOT (Type = 'Partner' AND Industry = 'Banking')",
+    );
+  });
+
+  //
+  it('should apply all conditions in NOT operator with other conditions', () => {
+    const soql = createSOQL({
+      table: 'Account',
+      conditions: {
+        $not: [{ Type: 'Partner' }, { Industry: 'Banking' }],
+        Name: { $like: 'A%' },
+      },
+    });
+    assert.strictEqual(
+      soql,
+      'SELECT Id FROM Account ' +
+        "WHERE (NOT (Type = 'Partner' AND Industry = 'Banking')) AND Name LIKE 'A%'",
+    );
+  });
+
+  //
+  it('should group nested OR operator with other conditions in NOT operator', () => {
+    const soql = createSOQL({
+      table: 'Account',
+      conditions: {
+        $not: {
+          Industry: 'Banking',
+          $or: [{ Type: 'Partner' }, { Type: 'Customer' }],
+        },
+      },
+    });
+    assert.strictEqual(
+      soql,
+      'SELECT Id FROM Account ' +
+        "WHERE NOT (Industry = 'Banking' AND (Type = 'Partner' OR Type = 'Customer'))",
+    );
+  });
+
+  //
+  it('should ignore NOT operator without any effective condition', () => {
+    const soql = createSOQL({
+      table: 'Account',
+      conditions: {
+        $not: { Type: undefined },
+        Name: { $like: 'A%' },
+      },
+    });
+    assert.strictEqual(soql, "SELECT Id FROM Account WHERE Name LIKE 'A%'");
+  });
+
+  //
   it('should build query with nested OR/NOT/AND operator', () => {
     const soql = createSOQL({
       table: 'Opportunity',
