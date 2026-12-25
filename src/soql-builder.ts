@@ -90,6 +90,16 @@ const opMap: { [op: string]: string } = {
   $exists: 'EXISTS',
 };
 
+/**
+ * List the operators in a field condition, e.g. `{ $gte: 1, $lt: 10 }`
+ * @private
+ */
+function getOperators(value: any): string[] {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.keys(value).filter((key) => key.startsWith('$'))
+    : [];
+}
+
 /** @private **/
 function createFieldExpression(field: string, value: any): Optional<string> {
   let op = '$eq';
@@ -98,14 +108,13 @@ function createFieldExpression(field: string, value: any): Optional<string> {
   // Assume the `$in` operator if value is an array and none was supplied.
   if (Array.isArray(value)) {
     op = '$in';
-  } else if (typeof value === 'object' && value !== null) {
-    // Otherwise, if an object was passed then process the supplied ops.
-    for (const k of Object.keys(value)) {
-      if (k.startsWith('$')) {
-        op = k;
-        _value = value[k];
-        break;
-      }
+  } else {
+    // Otherwise, if an object was passed then process the supplied op.
+    // Conditions with multiple ops are split in `createConditionClause()`.
+    const [operator] = getOperators(value);
+    if (operator) {
+      op = operator;
+      _value = value[operator];
     }
   }
   const sfop = opMap[op];
@@ -212,8 +221,23 @@ function createConditionClause(
           }
           op = cond.key === '$or' ? 'OR' : cond.key === '$and' ? 'AND' : 'NOT';
           return createConditionClause(cond.value, op, d);
-        default:
+        default: {
+          const operators = getOperators(cond.value);
+          if (operators.length > 1) {
+            // e.g. { Amount: { $gte: 1, $lt: 10 } }
+            //   => { $and: [{ Amount: { $gte: 1 } }, { Amount: { $lt: 10 } }] }
+            if (operator !== 'NOT' && conditionList.length === 1) {
+              d = depth; // not change tree depth
+            }
+            const { key, value } = cond as { key: string; value: any };
+            return createConditionClause(
+              operators.map((o) => ({ [key]: { [o]: value[o] } })),
+              'AND',
+              d,
+            );
+          }
           return createFieldExpression(cond.key, cond.value);
+        }
       }
     })
     .filter((expr) => expr) as any) as string[];
