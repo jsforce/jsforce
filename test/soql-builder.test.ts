@@ -259,6 +259,85 @@ describe('soql-builder', () => {
   });
 
   //
+  it('should build query with multiple operators on the same field', () => {
+    const soql = createSOQL({
+      table: 'Opportunity',
+      conditions: {
+        Amount: { $gte: 45000, $lte: 75000 },
+      },
+    });
+    assert.strictEqual(
+      soql,
+      'SELECT Id FROM Opportunity WHERE Amount >= 45000 AND Amount <= 75000',
+    );
+  });
+
+  //
+  it('should combine multiple operators on the same field with other conditions', () => {
+    const soql = createSOQL({
+      table: 'Opportunity',
+      conditions: {
+        Amount: { $gte: 45000, $lte: 75000 },
+        OwnerId: ['0055h00000AKFzTAAX'],
+      },
+    });
+    assert.strictEqual(
+      soql,
+      'SELECT Id FROM Opportunity ' +
+        'WHERE (Amount >= 45000 AND Amount <= 75000) ' +
+        "AND OwnerId IN ('0055h00000AKFzTAAX')",
+    );
+  });
+
+  //
+  it('should group multiple operators on the same field in OR operator', () => {
+    const soql = createSOQL({
+      table: 'Opportunity',
+      conditions: {
+        $or: [
+          { Amount: { $gte: 1000, $lt: 2000 } },
+          { CloseDate: { $gte: SfDate.LAST_MONTH, $lte: SfDate.YESTERDAY } },
+        ],
+      },
+    });
+    assert.strictEqual(
+      soql,
+      'SELECT Id FROM Opportunity ' +
+        'WHERE (Amount >= 1000 AND Amount < 2000) ' +
+        'OR (CloseDate >= LAST_MONTH AND CloseDate <= YESTERDAY)',
+    );
+  });
+
+  //
+  it('should negate all of multiple operators on the same field in NOT operator', () => {
+    const soql = createSOQL({
+      table: 'Opportunity',
+      conditions: {
+        $not: { Amount: { $gte: 1000, $lt: 2000 } },
+      },
+    });
+    assert.strictEqual(
+      soql,
+      'SELECT Id FROM Opportunity WHERE NOT (Amount >= 1000 AND Amount < 2000)',
+    );
+  });
+
+  //
+  it('should ignore only the undefined one of multiple operators on the same field', () => {
+    const soql = createSOQL({
+      table: 'Opportunity',
+      conditions: {
+        Amount: { $gte: undefined, $lt: 2000 },
+        Name: { $like: 'A%' },
+      },
+    });
+    assert.strictEqual(
+      soql,
+      "SELECT Id FROM Opportunity WHERE Amount < 2000 AND Name LIKE 'A%'",
+    );
+  });
+
+  //
   it('should build query with sort option', () => {
     const soql = createSOQL({
       table: 'Opportunity',
