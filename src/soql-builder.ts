@@ -220,10 +220,16 @@ function createConditionClause(
 
   let hasParen: boolean;
   if (operator === 'NOT') {
+    if (conditionClauses.length === 0) {
+      return '';
+    }
+    // multiple conditions are combined with AND before being negated
+    const clause =
+      conditionClauses.length > 1
+        ? `(${conditionClauses.join(' AND ')})`
+        : conditionClauses[0];
     hasParen = depth > 0;
-    return `${hasParen ? '(' : ''}NOT ${conditionClauses[0]}${
-      hasParen ? ')' : ''
-    }`;
+    return `${hasParen ? '(' : ''}NOT ${clause}${hasParen ? ')' : ''}`;
   }
   hasParen = depth > 0 && conditionClauses.length > 1;
   return (
