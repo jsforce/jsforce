@@ -702,7 +702,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
    */
   request<R = unknown>(
     request: string | HttpRequest,
-    options: Object = {},
+    options: any = {},
   ): StreamPromise<R> {
     // if request is simple string, regard it as url in GET method
     let request_: HttpRequest =
@@ -713,6 +713,9 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       url: this._normalizeUrl(request_.url),
     };
     const httpApi = new HttpApi(this, options);
+    if (options.includeHttpResponse) {
+      return httpApi.request(request_) as any;
+    }
     // log api usage and its quota
     httpApi.on('response', (response: HttpResponse) => {
       if (response.headers && response.headers['sforce-limit-info']) {

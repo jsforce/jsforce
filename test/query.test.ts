@@ -22,10 +22,11 @@ beforeAll(() => {
 /**
  *
  */
-it('should query accounts and return records', async () => {
+it('should query accounts and return records and httpHeaders', async () => {
   const query = conn.query('SELECT Id, Name FROM Account');
   const result = await query.run();
   assert.ok(isNumber(result.totalSize));
+  assert.ok(result.httpHeaders);
 });
 
 /**

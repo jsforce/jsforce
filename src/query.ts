@@ -129,6 +129,7 @@ export type QueryResult<R extends Record> = {
   totalSize: number;
   records: R[];
   nextRecordsUrl?: string;
+  httpHeaders?: { [key: string]: any };
 };
 
 export type QueryExplainResult = {
@@ -227,6 +228,7 @@ export class Query<
   totalSize = 0;
   totalFetched = 0;
   records: R[] = [];
+  httpHeaders: { [key: string]: any } = {};
 
   /**
    *
@@ -636,6 +638,7 @@ export class Query<
             records: this.records,
             totalSize: this.totalSize,
             done: rawDone ?? true, // when no records, done is omitted
+            httpHeaders: this.httpHeaders,
           },
           ...(this._locator ? { nextRecordsUrl: this.locatorToUrl() } : {}),
         };
@@ -661,7 +664,9 @@ export class Query<
         encodeURIComponent(soql),
       ].join('');
     }
-    const data = await this._conn.request<R>({ method: 'GET', url, headers });
+    const res = await this._conn.request<any>({ method: 'GET', url, headers }, { includeHttpResponse: true });
+    const data = res.body;
+    this.httpHeaders = res.headers;
     this.emit('fetch');
     this.totalSize = data.totalSize;
 
