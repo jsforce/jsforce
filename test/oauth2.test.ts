@@ -294,8 +294,9 @@ describe('endpoints', () => {
  * 4. Session: a session that is not bound to a key, from a session ID, a signed request, or
  *    loginBySoap(), is rejected before any request is sent.
  * 5. Org: with a token from the JWT bearer flow, the token is bound to the key, an invalid token is
- *    refreshed once, a saved nonce lets another connection use the token without refreshing, and logout
- *    revokes the token. Only with the key file that scripts/org-setup.mjs writes from SF_OAUTH2_JWT_KEY.
+ *    refreshed once, a saved nonce lets another connection use the token without refreshing, the SOAP API
+ *    takes the proof in DpopProofHeader and refreshes an invalid token once too, and logout revokes the
+ *    token. Only with the key file that scripts/org-setup.mjs writes from SF_OAUTH2_JWT_KEY.
  */
 describe('DPoP', () => {
   const loginUrl = 'https://login.salesforce.com';
@@ -562,6 +563,19 @@ describe('DPoP', () => {
         });
         await restored.query('SELECT Id FROM User LIMIT 1');
         assert.equal(refreshCount, before);
+      });
+
+      it('calls the SOAP API with the proof in DpopProofHeader', async () => {
+        const userInfo = await conn.soap.getUserInfo();
+        assert.ok(userInfo.userId);
+      });
+
+      it('refreshes an invalid token once on the SOAP API, and sends the request again', async () => {
+        const before = refreshCount;
+        conn.accessToken = `${conn.accessToken!.slice(0, -4)}XXXX`;
+        const userInfo = await conn.soap.getUserInfo();
+        assert.ok(userInfo.userId);
+        assert.equal(refreshCount, before + 1);
       });
 
       it('revokes the token by logout', async () => {
