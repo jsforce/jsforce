@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { Connection, DPoP, OAuth2, type DPoPSigner } from 'jsforce';
+import { Connection, DPoP, OAuth2, type DPoPSigner, type TokenType } from 'jsforce';
 import { isString } from './util';
 import { isNodeJS } from './helper/env';
 import { canSignJwt, jwtClientId, signJwt } from './helper/jwt';
@@ -292,8 +292,9 @@ describe('endpoints', () => {
  *    a user name or a password is rejected.
  * 3. dpop_jkt: the JWK thumbprint (RFC 7638) of the key is added to the authorization URL.
  * 4. Session: a session that is not bound to a key, from a session ID, a signed request, or
- *    loginBySoap(), is rejected before any request is sent.
- * 5. Org: with a token from the JWT bearer flow, the token is bound to the key, an invalid token is
+ *    loginBySoap(), is rejected before any request is sent. A token type given with a token is kept, and
+ *    one that does not match the DPoP configuration is rejected.
+ * 5. Org: with a token from the JWT bearer flow, the token is bound to the key and its type is kept, an invalid token is
  *    refreshed once, a saved nonce lets another connection use the token without refreshing, the SOAP API
  *    takes the proof in DpopProofHeader and refreshes an invalid token once too, and logout revokes the
  *    token. Only with the key file that scripts/org-setup.mjs writes from SF_OAUTH2_JWT_KEY.
@@ -500,6 +501,23 @@ describe('DPoP', () => {
       const conn = new Connection({ oauth2: await createOAuth2Config() });
       await assert.rejects(conn.loginBySoap('username', 'password'), /not bound to a key/);
     });
+
+    it('keeps the token type given with a token', async () => {
+      const conn = new Connection({ oauth2: await createOAuth2Config(), instanceUrl, accessToken: 'access-token', tokenType: 'DPoP' });
+      assert.equal(conn.tokenType, 'DPoP');
+    });
+
+    it('rejects a token type that does not match the DPoP configuration', async () => {
+      const oauth2 = await createOAuth2Config();
+      assert.throws(
+        () => new Connection({ oauth2, instanceUrl, accessToken: 'access-token', tokenType: 'Bearer' }),
+        /does not match the connection, which sends DPoP tokens/,
+      );
+      assert.throws(
+        () => new Connection({ instanceUrl, accessToken: 'access-token', tokenType: 'DPoP' }),
+        /does not match the connection, which sends Bearer tokens/,
+      );
+    });
   });
 
 
@@ -508,7 +526,7 @@ describe('DPoP', () => {
       let signer: DPoPSigner;
       let refreshCount = 0;
 
-      const createConnection = (options: { instanceUrl?: string; accessToken?: string; proofNonce?: string } = {}) =>
+      const createConnection = (options: { instanceUrl?: string; accessToken?: string; proofNonce?: string; tokenType?: TokenType } = {}) =>
         new Connection({
           oauth2: { clientId: jwtClientId, loginUrl: config.loginUrl, dpop: { signer } },
           proxyUrl: config.proxyUrl || undefined,
@@ -532,6 +550,7 @@ describe('DPoP', () => {
       it('gets a token bound to the key, with the nonce from the token endpoint', async () => {
         assert.ok(conn.accessToken);
         assert.ok(conn.proofNonce);
+        assert.equal(conn.tokenType, 'DPoP');
         const res = await conn.query('SELECT Id FROM User LIMIT 1');
         assert.equal(res.totalSize, 1);
         const bearer = new Connection({
@@ -560,6 +579,7 @@ describe('DPoP', () => {
           instanceUrl: conn.instanceUrl,
           accessToken: conn.accessToken!,
           proofNonce: conn.proofNonce!,
+          tokenType: conn.tokenType!,
         });
         await restored.query('SELECT Id FROM User LIMIT 1');
         assert.equal(refreshCount, before);

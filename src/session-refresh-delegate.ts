@@ -57,6 +57,9 @@ export class SessionRefreshDelegate<S extends Schema> {
             if (res?.extra?.proofNonce) {
               this._conn.proofNonce = res.extra.proofNonce;
             }
+            if (res?.token_type) {
+              this._conn.tokenType = res.token_type;
+            }
             this._conn.emit('refresh', accessToken, res);
             resolve();
           } else {

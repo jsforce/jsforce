@@ -41,7 +41,7 @@ import Transport, {
 } from './transport';
 import { Logger, getLogger } from './util/logger';
 import { LogLevelConfig } from './util/logger';
-import OAuth2, { TokenResponse } from './oauth2';
+import OAuth2, { TokenResponse, TokenType } from './oauth2';
 import { OAuth2Config } from './oauth2';
 import Cache, { CachedFunction } from './cache';
 import HttpApi from './http-api';
@@ -77,6 +77,11 @@ export type ConnectionConfig<S extends Schema = Schema> = {
   accessToken?: string;
   refreshToken?: string;
   proofNonce?: string;
+  /**
+   * The type of the access token, as `token_type` in the token response.
+   * It is only checked against the DPoP configuration: the configuration decides how the token is sent.
+   */
+  tokenType?: TokenType;
   instanceUrl?: string;
   sessionId?: string;
   serverUrl?: string;
@@ -100,6 +105,7 @@ export type ConnectionEstablishOptions = {
   accessToken?: Optional<string>;
   refreshToken?: Optional<string>;
   proofNonce?: Optional<string>;
+  tokenType?: Optional<TokenType>;
   instanceUrl?: Optional<string>;
   sessionId?: Optional<string>;
   serverUrl?: Optional<string>;
@@ -179,6 +185,7 @@ async function oauthRefreshFn<S extends Schema>(
       accessToken: res.access_token,
       refreshToken: res.refresh_token,
       proofNonce: res.extra?.proofNonce,
+      tokenType: res.token_type,
       userInfo,
     });
     callback(undefined, res.access_token, res);
@@ -255,6 +262,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
   accessToken: Optional<string>;
   refreshToken: Optional<string>;
   proofNonce: Optional<string>;
+  tokenType: Optional<TokenType>;
   userInfo: Optional<UserInfo>;
   limitInfo: LimitInfo = {};
   oauth2: OAuth2;
@@ -412,6 +420,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       accessToken,
       refreshToken,
       proofNonce,
+      tokenType,
       sessionId,
       serverUrl,
       signedRequest,
@@ -420,6 +429,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       accessToken,
       refreshToken,
       proofNonce,
+      tokenType,
       instanceUrl,
       sessionId,
       serverUrl,
@@ -435,6 +445,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       accessToken,
       refreshToken,
       proofNonce,
+      tokenType,
       instanceUrl,
       sessionId,
       serverUrl,
@@ -446,6 +457,12 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
         'A session ID or a signed request cannot be used with DPoP, as its session is not bound to a key',
       );
     }
+    const expectedTokenType = this.oauth2?.dpop ? 'DPoP' : 'Bearer';
+    if (tokenType && tokenType.toLowerCase() !== expectedTokenType.toLowerCase()) {
+      throw new Error(
+        `The token type ${tokenType} does not match the connection, which sends ${expectedTokenType} tokens`,
+      );
+    }
     this.instanceUrl = serverUrl
       ? serverUrl.split('/').slice(0, 3).join('/')
       : instanceUrl || this.instanceUrl;
@@ -453,6 +470,9 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     this.refreshToken = refreshToken || this.refreshToken;
     if (proofNonce) {
       this.proofNonce = proofNonce;
+    }
+    if (sessionId || accessToken || signedRequest) {
+      this.tokenType = tokenType || null;
     }
     if (this.refreshToken && !this._refreshDelegate) {
       throw new Error(
@@ -477,6 +497,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     this.accessToken = null;
     this.refreshToken = null;
     this.proofNonce = null;
+    this.tokenType = null;
     this.instanceUrl = defaultConnectionConfig.instanceUrl;
     this.userInfo = null;
     this._sessionType = null;
@@ -522,6 +543,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       accessToken: res.access_token,
       refreshToken: res.refresh_token,
       proofNonce: res.extra?.proofNonce,
+      tokenType: res.token_type,
       userInfo,
     });
     this._logger.debug(
@@ -554,6 +576,7 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       instanceUrl: res.instance_url,
       accessToken: res.access_token,
       proofNonce: res.extra?.proofNonce,
+      tokenType: res.token_type,
       userInfo,
     });
     this._logger.info(

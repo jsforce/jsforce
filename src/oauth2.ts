@@ -258,8 +258,10 @@ export type AuthzRequestParams = {
   [attr: string]: string;
 };
 
+export type TokenType = 'Bearer' | 'DPoP';
+
 export type TokenResponse = {
-  token_type: 'Bearer' | 'DPoP';
+  token_type: TokenType;
   /**
    * Space-separated list of OAuth scopes associated with the access token
    *
