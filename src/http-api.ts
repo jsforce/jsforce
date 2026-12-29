@@ -210,10 +210,12 @@ export class HttpApi<S extends Schema> extends EventEmitter {
         );
         const requestTime = Date.now();
         const { followRedirect } = this._options;
-        const options =
-          dpop && followRedirect !== false
-            ? {
-                ...this._options,
+        const options: HttpRequestOptions = dpop
+          ? {
+              ...this._options,
+              // a DPoP proof is single-use, so the request is not idempotent and is not retried
+              retry: { ...this._options.retry, methods: [] },
+              ...(followRedirect !== false && {
                 // a new proof for the redirected request
                 followRedirect: async (redirectUrl: string) => {
                   const redirectReq =
@@ -225,8 +227,9 @@ export class HttpApi<S extends Schema> extends EventEmitter {
                     ? { ...redirectReq, headers: { ...redirectReq.headers, DPoP: proof } }
                     : redirectReq;
                 },
-              }
-            : this._options;
+              }),
+            }
+          : this._options;
         const requestPromise = this._transport.httpRequest(request, options);
 
         setStream(requestPromise.stream());

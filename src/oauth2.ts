@@ -519,6 +519,8 @@ export class OAuth2 {
       return this._transport.httpRequest(
         { ...request, headers },
         {
+          // a DPoP proof is single-use, so the request is not idempotent and is not retried
+          retry: { methods: [] },
           // a new proof for the redirected request
           followRedirect: async (redirectUrl: string) => ({
             method: 'GET',
