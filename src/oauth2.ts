@@ -137,6 +137,16 @@ export class DPoP {
         ['sign'],
       );
     } else {
+      const { algorithm, usages } = key.privateKey;
+      if (
+        algorithm.name !== 'ECDSA' ||
+        (algorithm as EcKeyAlgorithm).namedCurve !== 'P-256' ||
+        !usages.includes('sign')
+      ) {
+        throw new Error(
+          'The key pair must be an ECDSA P-256 key pair whose private key can sign',
+        );
+      }
       privateKey = key.privateKey;
       // a public key can be exported even when the private key cannot
       publicJwk = await subtle.exportKey('jwk', key.publicKey);
@@ -158,6 +168,12 @@ export class DPoP {
   }
 
   constructor(config: DPoPConfig) {
+    const { kty, crv } = config.signer.publicJwk;
+    if (kty !== 'EC' || crv !== 'P-256') {
+      throw new Error(
+        `The public key of a DPoP signer must be an EC P-256 key, but got kty: ${kty}, crv: ${crv}`,
+      );
+    }
     this.signer = config.signer;
   }
 
@@ -183,6 +199,10 @@ export class DPoP {
     if (url.protocol !== 'https:') {
       throw new Error(`DPoP requests can be sent only over HTTPS: ${params.url}`);
     }
+    if (url.username || url.password) {
+      // the URL is not in the message, as it has the password
+      throw new Error('DPoP requests cannot be sent to a URL with a user name or a password');
+    }
     const { signer } = this;
     const { crv, kty, x, y } = signer.publicJwk;
     const header = {
@@ -206,6 +226,9 @@ export class DPoP {
     )}`;
     const signature = await signer.sign(new TextEncoder().encode(signingInput));
     const jose = signer.format === 'der' ? derToJose(signature) : signature;
+    if (jose.length !== 64) {
+      throw new Error('The signature is not a 64-byte ECDSA P-256 signature');
+    }
     return `${signingInput}.${base64url(jose)}`;
   }
 }

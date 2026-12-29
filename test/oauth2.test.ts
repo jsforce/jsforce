@@ -285,9 +285,11 @@ describe('endpoints', () => {
  * Viewpoints:
  * 1. Signer: proofs made with a signer from DPoP.createSigner() (a PKCS#8 PEM key or a non-extractable
  *    WebCrypto key pair), or with a custom signer returning DER, verify against the signer's public key.
- *    A signature from a custom signer that is not DER is rejected.
+ *    A key pair that is not ECDSA P-256, a custom signer whose public key is not EC P-256, and a
+ *    signature that is not DER or not 64 bytes are rejected.
  * 2. Proof: the header and claims follow RFC 9449, Section 4.2. Only the public members of the key are
- *    sent, htu has no query, ath is only with an access token, and every proof has a new jti.
+ *    sent, htu has no query, ath is only with an access token, and every proof has a new jti. A URL with
+ *    a user name or a password is rejected.
  * 3. dpop_jkt: the JWK thumbprint (RFC 7638) of the key is added to the authorization URL.
  * 4. Session: a session that is not bound to a key, from a session ID, a signed request, or
  *    loginBySoap(), is rejected before any request is sent.
@@ -390,6 +392,37 @@ describe('DPoP', () => {
         );
       }
     });
+
+    it('rejects a key pair that is not ECDSA P-256', async () => {
+      const keyPairs = [
+        await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-384' }, false, ['sign', 'verify']),
+        await crypto.subtle.generateKey(
+          { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+          false,
+          ['sign', 'verify'],
+        ),
+      ];
+      for (const keyPair of keyPairs) {
+        await assert.rejects(DPoP.createSigner(keyPair), /must be an ECDSA P-256 key pair/);
+      }
+    });
+
+    it('rejects a custom signer whose public key is not EC P-256', async () => {
+      const signer = await createDerSigner();
+      assert.throws(
+        () => new DPoP({ signer: { ...signer, publicJwk: { ...signer.publicJwk, crv: 'P-384' } } }),
+        /must be an EC P-256 key/,
+      );
+      assert.throws(
+        () => new DPoP({ signer: { ...signer, publicJwk: { ...signer.publicJwk, kty: 'RSA' } } }),
+        /must be an EC P-256 key/,
+      );
+    });
+
+    it('rejects a signature from a custom signer that is not 64 bytes', async () => {
+      const signer: DPoPSigner = { ...(await createSigner()), sign: () => Promise.resolve(new Uint8Array(63)) };
+      await assert.rejects(new DPoP({ signer }).createProof({ method: 'GET', url }), /not a 64-byte ECDSA P-256 signature/);
+    });
   });
 
   describe('2. proof', () => {
@@ -421,6 +454,16 @@ describe('DPoP', () => {
       const first = decodeProof(await dpop.createProof(params)).payload;
       const second = decodeProof(await dpop.createProof(params)).payload;
       assert.notEqual(first.jti, second.jti);
+    });
+
+    it('rejects a URL with a user name or a password', async () => {
+      const dpop = new DPoP({ signer: await createSigner() });
+      for (const credentials of ['user@', 'user:password@', ':password@']) {
+        await assert.rejects(
+          dpop.createProof({ method: 'GET', url: `https://${credentials}example.my.salesforce.com/services/data` }),
+          /cannot be sent to a URL with a user name or a password/,
+        );
+      }
     });
   });
 
