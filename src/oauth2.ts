@@ -60,18 +60,35 @@ function sha256(data: string): Uint8Array {
  * Convert a DER encoded ECDSA signature to r and s concatenated (RFC 7518, Section 3.4)
  */
 function derToJose(der: Uint8Array): Uint8Array {
+  const invalid = () =>
+    new Error('The signature is not a DER-encoded ECDSA P-256 signature');
   // SEQUENCE { INTEGER r, INTEGER s }
+  if (der[0] !== 0x30 || der[1] !== der.length - 2) {
+    throw invalid();
+  }
   const jose = new Uint8Array(64);
   let pos = 2;
   for (let i = 0; i < 2; i++) {
+    if (der[pos] !== 0x02) {
+      throw invalid();
+    }
     const len = der[pos + 1];
+    if (!len || pos + 2 + len > der.length) {
+      throw invalid();
+    }
     let int = der.subarray(pos + 2, pos + 2 + len);
     pos += 2 + len;
     // drop the leading zero byte of an INTEGER whose top bit is set
     while (int.length > 32 && int[0] === 0) {
       int = int.subarray(1);
     }
+    if (int.length > 32) {
+      throw invalid();
+    }
     jose.set(int, i * 32 + (32 - int.length));
+  }
+  if (pos !== der.length) {
+    throw invalid();
   }
   return jose;
 }

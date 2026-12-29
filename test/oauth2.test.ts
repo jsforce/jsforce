@@ -285,6 +285,7 @@ describe('endpoints', () => {
  * Viewpoints:
  * 1. Signer: proofs made with a signer from DPoP.createSigner() (a PKCS#8 PEM key or a non-extractable
  *    WebCrypto key pair), or with a custom signer returning DER, verify against the signer's public key.
+ *    A signature from a custom signer that is not DER is rejected.
  * 2. Proof: the header and claims follow RFC 9449, Section 4.2. Only the public members of the key are
  *    sent, htu has no query, ath is only with an access token, and every proof has a new jti.
  * 3. dpop_jkt: the JWK thumbprint (RFC 7638) of the key is added to the authorization URL.
@@ -372,6 +373,22 @@ describe('DPoP', () => {
       const proof = await new DPoP({ signer }).createProof({ method: 'GET', url });
       assert.equal(decodeProof(proof).signature.length, 64);
       assert.ok(await verifyProof(proof, signer.publicJwk));
+    });
+
+    it('rejects a signature from a custom signer that is not DER', async () => {
+      const derSigner = await createDerSigner();
+      const signers: DPoPSigner[] = [
+        // the last byte of a DER signature is cut off
+        { ...derSigner, sign: async (input) => (await derSigner.sign(input)).subarray(0, -1) },
+        // r and s concatenated, not DER
+        { ...derSigner, sign: () => Promise.resolve(new Uint8Array(64).fill(1)) },
+      ];
+      for (const signer of signers) {
+        await assert.rejects(
+          new DPoP({ signer }).createProof({ method: 'GET', url }),
+          /not a DER-encoded ECDSA P-256 signature/,
+        );
+      }
     });
   });
 
