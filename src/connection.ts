@@ -41,7 +41,7 @@ import Transport, {
 } from './transport';
 import { Logger, getLogger } from './util/logger';
 import { LogLevelConfig } from './util/logger';
-import OAuth2, { TokenResponse } from './oauth2';
+import OAuth2, { TokenResponse, TokenType } from './oauth2';
 import { OAuth2Config } from './oauth2';
 import Cache, { CachedFunction } from './cache';
 import HttpApi from './http-api';
@@ -76,6 +76,12 @@ export type ConnectionConfig<S extends Schema = Schema> = {
   loginUrl?: string;
   accessToken?: string;
   refreshToken?: string;
+  proofNonce?: string;
+  /**
+   * The type of the access token, as `token_type` in the token response.
+   * It is only checked against the DPoP configuration: the configuration decides how the token is sent.
+   */
+  tokenType?: TokenType;
   instanceUrl?: string;
   sessionId?: string;
   serverUrl?: string;
@@ -98,6 +104,8 @@ export type ConnectionConfig<S extends Schema = Schema> = {
 export type ConnectionEstablishOptions = {
   accessToken?: Optional<string>;
   refreshToken?: Optional<string>;
+  proofNonce?: Optional<string>;
+  tokenType?: Optional<TokenType>;
   instanceUrl?: Optional<string>;
   sessionId?: Optional<string>;
   serverUrl?: Optional<string>;
@@ -176,6 +184,8 @@ async function oauthRefreshFn<S extends Schema>(
       instanceUrl: res.instance_url,
       accessToken: res.access_token,
       refreshToken: res.refresh_token,
+      proofNonce: res.extra?.proofNonce,
+      tokenType: res.token_type,
       userInfo,
     });
     callback(undefined, res.access_token, res);
@@ -251,6 +261,8 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
   instanceUrl: string;
   accessToken: Optional<string>;
   refreshToken: Optional<string>;
+  proofNonce: Optional<string>;
+  tokenType: Optional<TokenType>;
   userInfo: Optional<UserInfo>;
   limitInfo: LimitInfo = {};
   oauth2: OAuth2;
@@ -407,6 +419,8 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     const {
       accessToken,
       refreshToken,
+      proofNonce,
+      tokenType,
       sessionId,
       serverUrl,
       signedRequest,
@@ -414,6 +428,8 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     this._establish({
       accessToken,
       refreshToken,
+      proofNonce,
+      tokenType,
       instanceUrl,
       sessionId,
       serverUrl,
@@ -428,17 +444,36 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     const {
       accessToken,
       refreshToken,
+      proofNonce,
+      tokenType,
       instanceUrl,
       sessionId,
       serverUrl,
       signedRequest,
       userInfo,
     } = options;
+    if (this.oauth2?.dpop && (sessionId || signedRequest)) {
+      throw new Error(
+        'A session ID or a signed request cannot be used with DPoP, as its session is not bound to a key',
+      );
+    }
+    const expectedTokenType = this.oauth2?.dpop ? 'DPoP' : 'Bearer';
+    if (tokenType && tokenType.toLowerCase() !== expectedTokenType.toLowerCase()) {
+      throw new Error(
+        `The token type ${tokenType} does not match the connection, which sends ${expectedTokenType} tokens`,
+      );
+    }
     this.instanceUrl = serverUrl
       ? serverUrl.split('/').slice(0, 3).join('/')
       : instanceUrl || this.instanceUrl;
     this.accessToken = sessionId || accessToken || this.accessToken;
     this.refreshToken = refreshToken || this.refreshToken;
+    if (proofNonce) {
+      this.proofNonce = proofNonce;
+    }
+    if (sessionId || accessToken || signedRequest) {
+      this.tokenType = tokenType || null;
+    }
     if (this.refreshToken && !this._refreshDelegate) {
       throw new Error(
         'Refresh token is specified without oauth2 client information or refresh function',
@@ -461,6 +496,8 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
   _clearSession() {
     this.accessToken = null;
     this.refreshToken = null;
+    this.proofNonce = null;
+    this.tokenType = null;
     this.instanceUrl = defaultConnectionConfig.instanceUrl;
     this.userInfo = null;
     this._sessionType = null;
@@ -505,6 +542,8 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
       instanceUrl: res.instance_url,
       accessToken: res.access_token,
       refreshToken: res.refresh_token,
+      proofNonce: res.extra?.proofNonce,
+      tokenType: res.token_type,
       userInfo,
     });
     this._logger.debug(
@@ -536,6 +575,8 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     this._establish({
       instanceUrl: res.instance_url,
       accessToken: res.access_token,
+      proofNonce: res.extra?.proofNonce,
+      tokenType: res.token_type,
       userInfo,
     });
     this._logger.info(
@@ -558,6 +599,11 @@ export class Connection<S extends Schema = Schema> extends EventEmitter {
     );
     if (!username || !password) {
       return Promise.reject(new Error('no username password given'));
+    }
+    if (this.oauth2?.dpop) {
+      throw new Error(
+        'loginBySoap() cannot be used with DPoP, as the SOAP login session is not bound to a key',
+      );
     }
     const body = [
       '<se:Envelope xmlns:se="http://schemas.xmlsoap.org/soap/envelope/">',
